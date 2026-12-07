@@ -101,6 +101,16 @@
     const msg = pct < 0 ? "A água corre para longe do ralo (" + pct + "%)" : nivel === "ok" ? "Caimento de " + pct + "% para o ralo" : "Caimento de " + pct + "%, fora de " + min + " a " + max + "%";
     return { pct, nivel, msg };
   }
+  function decidirSync(local, remoto) {
+    const l = local && local.atualizado, r = remoto && remoto.versao != null ? remoto.atualizado : null;
+    if (!l && !r)
+      return "igual";
+    if (!r)
+      return "subir";
+    if (!l)
+      return "baixar";
+    return l > r ? "subir" : l < r ? "baixar" : "igual";
+  }
 
   // dados.js
   var AMBIENTES = [
@@ -247,7 +257,82 @@
   // app.js
   var KEY = "medicao1607-v1";
   var S = Object.assign({ amb: {}, crit: {}, piso: {}, testes: [], ativo: null, aba: "amb" }, JSON.parse(localStorage.getItem(KEY) || "{}"));
-  var save = () => localStorage.setItem(KEY, JSON.stringify(S));
+  var API = "https://medicao-ape-api.jose-petrolio0308.workers.dev/v1/ape-1607";
+  var TKEY = "medicao1607-token";
+  {
+    const m = location.hash.match(/[#&]t=([0-9a-f]{64})/);
+    if (m) {
+      localStorage.setItem(TKEY, m[1]);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+  }
+  var token = () => localStorage.getItem(TKEY);
+  var dadosDe = (s) => ({ amb: s.amb, crit: s.crit, piso: s.piso, testes: s.testes });
+  var N = { estado: token() ? "…" : "sem token", hora: null, versao: null, timer: null };
+  async function api(path = "", opt = {}) {
+    const r = await fetch(API + path, { ...opt, headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json", ...opt.headers || {} } });
+    if (!r.ok)
+      throw new Error(r.status === 401 ? "token inválido" : "HTTP " + r.status);
+    return r.json();
+  }
+  function marcaNuvem(estado, extra) {
+    Object.assign(N, { estado }, extra || {});
+    const el = document.getElementById("nuvem");
+    if (el)
+      el.textContent = textoNuvem();
+  }
+  var textoNuvem = () => "☁ " + (N.estado === "salvo" ? "salvo " + N.hora + (N.versao ? " · v" + N.versao : "") : N.estado);
+  async function subir() {
+    if (!token())
+      return marcaNuvem("sem token");
+    if (!navigator.onLine)
+      return marcaNuvem("pendente (sem internet)");
+    try {
+      marcaNuvem("salvando…");
+      const r = await api("", { method: "PUT", body: JSON.stringify({ atualizado: S.atualizado, dados: dadosDe(S) }) });
+      marcaNuvem("salvo", { hora: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }), versao: r.versao });
+    } catch (e) {
+      marcaNuvem("pendente (" + e.message + ")");
+      clearTimeout(N.timer);
+      N.timer = setTimeout(subir, 30000);
+    }
+  }
+  function agendarSubida() {
+    clearTimeout(N.timer);
+    N.timer = setTimeout(subir, 2000);
+  }
+  async function sincronizar() {
+    if (!token())
+      return marcaNuvem("sem token");
+    try {
+      marcaNuvem("conferindo…");
+      const remoto = await api();
+      const acao = decidirSync(S, remoto);
+      if (acao === "baixar") {
+        if (S.atualizado)
+          localStorage.setItem(KEY + "-antes-de-baixar", JSON.stringify(S));
+        Object.assign(S, remoto.dados, { atualizado: remoto.atualizado, _ultimo: JSON.stringify(remoto.dados) });
+        localStorage.setItem(KEY, JSON.stringify(S));
+        render();
+        marcaNuvem("salvo", { hora: "baixado", versao: remoto.versao });
+      } else if (acao === "subir")
+        await subir();
+      else
+        marcaNuvem("salvo", { hora: "em dia", versao: remoto.versao });
+    } catch (e) {
+      marcaNuvem("pendente (" + e.message + ")");
+    }
+  }
+  window.addEventListener("online", () => subir());
+  var save = () => {
+    const d = JSON.stringify(dadosDe(S));
+    if (d !== S._ultimo) {
+      S._ultimo = d;
+      S.atualizado = new Date(Math.max(Date.now(), Date.parse(S.atualizado || 0) + 1)).toISOString();
+      agendarSubida();
+    }
+    localStorage.setItem(KEY, JSON.stringify(S));
+  };
   var $ = (s, el = document) => el.querySelector(s);
   var h = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   var fmt = (mm) => mm == null ? "—" : (mm / 1000).toFixed(3).replace(".", ",") + " m";
@@ -376,7 +461,7 @@
   function telaExport() {
     const nAmb = AMBIENTES.filter((a) => checkRoom(a, S.amb[a.id] || {}).completo).length;
     const nCrit = CRITICAS.filter((c) => ((S.crit[c.id] || {}).v || []).length >= 2).length;
-    return '<div class="card"><p>Ambientes completos: <b>' + nAmb + "/" + AMBIENTES.length + "</b> · Medidas críticas: <b>" + nCrit + "/" + CRITICAS.length + "</b> · Grades de piso: <b>" + Object.keys(S.piso).length + "</b> · Testes: <b>" + S.testes.length + "</b></p>" + '<button id="exShare">Compartilhar arquivo (JSON)</button> <button id="exCopy">Copiar JSON</button> <button id="exCsv">Copiar CSV</button>' + '<p class="mini">Mande o JSON para o Claude: com ele eu atualizo a maquete, o orçamento e a ficha do marceneiro.</p>' + '<hr><button id="exClear" class="perigo">Apagar todas as medições</button></div>';
+    return '<div class="card"><p>Ambientes completos: <b>' + nAmb + "/" + AMBIENTES.length + "</b> · Medidas críticas: <b>" + nCrit + "/" + CRITICAS.length + "</b> · Grades de piso: <b>" + Object.keys(S.piso).length + "</b> · Testes: <b>" + S.testes.length + "</b></p>" + '<button id="exShare">Compartilhar arquivo (JSON)</button> <button id="exCopy">Copiar JSON</button> <button id="exCsv">Copiar CSV</button>' + '<p class="mini">Mande o JSON para o Claude: com ele eu atualizo a maquete, o orçamento e a ficha do marceneiro.</p>' + '</div><div class="card"><h3>Backup na nuvem</h3><p>Estado: <b id="nuvem2">' + h(textoNuvem()) + "</b></p>" + '<p class="mini">Cada alteração é salva sozinha na nuvem em ~2 s (Cloudflare), e cada salvamento vira uma versão nova: nada se perde. Sem internet, fica pendente e sobe quando a conexão voltar.</p>' + '<button id="nuSync">Sincronizar agora</button> <button id="nuHist">Ver versões</button><div id="nuLista"></div>' + (token() ? "" : '<p class="aviso mini">Este aparelho ainda não tem o token. Abra o link com o token que o Claude te passou.</p>') + '<hr><button id="exClear" class="perigo">Apagar todas as medições deste aparelho</button></div>';
   }
   function exportJson() {
     const amb = Object.fromEntries(AMBIENTES.map((a) => [a.id, { medidas: S.amb[a.id] || {}, ...checkRoom(a, S.amb[a.id] || {}) }]));
@@ -407,6 +492,9 @@
     document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.aba === S.aba));
     const t = { amb: telaAmb, crit: telaCrit, piso: telaPiso, testes: telaTestes, exp: telaExport }[S.aba]();
     $("#tela").innerHTML = t;
+    const n2 = document.getElementById("nuvem2");
+    if (n2)
+      n2.textContent = textoNuvem();
     $("#conn").textContent = device && device.gatt.connected ? "Trena conectada" : "Conectar trena";
     $("#conn").classList.toggle("on", !!(device && device.gatt.connected));
     const at = S.ativo ? document.querySelector('[data-k="' + S.ativo + '"]') : null;
@@ -482,6 +570,29 @@
       status("CSV copiado", "ok");
       return;
     }
+    if (el.id === "nuSync") {
+      await sincronizar();
+      render();
+      return;
+    }
+    if (el.id === "nuHist") {
+      try {
+        const { versoes } = await api("/historico");
+        $("#nuLista").innerHTML = '<ul class="issues">' + versoes.slice(0, 30).map((v) => "<li>v" + v.versao + " · " + new Date(v.criado).toLocaleString("pt-BR") + ' <button class="x" data-rest="' + v.versao + '">restaurar</button></li>').join("") + "</ul>";
+      } catch (e) {
+        status("Não consegui ler as versões: " + e.message, "erro");
+      }
+      return;
+    }
+    if (el.dataset.rest && confirm("Trocar as medições deste aparelho pela versão " + el.dataset.rest + "? (a versão atual continua salva na nuvem)")) {
+      const r = await api("/" + el.dataset.rest);
+      Object.assign(S, r.dados);
+      S._ultimo = null;
+      save();
+      render();
+      status("Versão " + el.dataset.rest + " restaurada", "ok");
+      return;
+    }
     if (el.id === "exClear" && confirm("Apagar todas as medições deste aparelho?")) {
       localStorage.removeItem(KEY);
       location.reload();
@@ -524,6 +635,9 @@
       S.campoTeste = e.target.id;
   });
   if (new URLSearchParams(location.search).has("sim")) {
+    window.__app = { sincronizar, S, N };
+  }
+  if (new URLSearchParams(location.search).has("sim")) {
     const b = document.createElement("button");
     b.textContent = "Simular medida";
     b.onclick = () => receber(Math.round(1000 + Math.random() * 3000));
@@ -532,4 +646,5 @@
   if (!navigator.bluetooth)
     status("No iPhone, abra este endereço no app Bluefy para conectar a trena. Dá para digitar as medidas mesmo sem trena.", "aviso");
   render();
+  sincronizar();
 })();
