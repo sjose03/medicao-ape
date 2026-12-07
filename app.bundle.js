@@ -117,25 +117,25 @@
     {
       id: "sala",
       nome: "Sala de estar e jantar",
-      larg: 2620,
-      comp: 4140
+      larg: 2500,
+      comp: 4210
     },
     {
       id: "cozinha",
       nome: "Cozinha",
-      larg: 1610,
-      comp: 2850
+      larg: 1700,
+      comp: 2680
     },
     {
       id: "entrada",
       nome: "Hall de entrada",
-      larg: 1610,
-      comp: 960
+      larg: 1700,
+      comp: 890
     },
     {
       id: "servico",
       nome: "Lavanderia",
-      larg: 1610,
+      larg: 1580,
       comp: 2700
     },
     {
@@ -147,44 +147,44 @@
     {
       id: "banho_social",
       nome: "Banho social",
-      larg: 2480,
-      comp: 1350
+      larg: 2360,
+      comp: 1320
     },
     {
       id: "banho_suite",
       nome: "Banho suíte",
-      larg: 2500,
-      comp: 1350
+      larg: 2480,
+      comp: 1320
     },
     {
       id: "escritorio",
       nome: "Escritório",
-      larg: 2480,
-      comp: 3120
+      larg: 2380,
+      comp: 3030
     },
     {
       id: "suite",
       nome: "Suíte",
       larg: 2500,
-      comp: 3080
+      comp: 3070
     },
     {
       id: "varanda",
       nome: "Varanda da sala",
-      larg: 2620,
-      comp: 2370
+      larg: 2380,
+      comp: 2170
     },
     {
       id: "varanda2",
       nome: "Varanda do escritório",
-      larg: 2480,
-      comp: 1080
+      larg: 2380,
+      comp: 950
     },
     {
       id: "varanda_suite",
       nome: "Varanda da suíte",
-      larg: 2500,
-      comp: 2080
+      larg: 2370,
+      comp: 1900
     }
   ];
   var CRITICAS = [
